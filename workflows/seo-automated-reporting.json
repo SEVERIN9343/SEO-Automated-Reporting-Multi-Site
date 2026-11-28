@@ -1,0 +1,893 @@
+{
+  "name": "Reporting SEO automatisé multi-sites",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-google-search-console.googleSearchConsole",
+      "typeVersion": 1,
+      "position": [
+        -512,
+        -32
+      ],
+      "id": "6d81384b-a928-47c6-a51a-0128d13876e1",
+      "name": "List verified sites",
+      "executeOnce": false
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_SPREADSHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "SEO_Sites",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        -304,
+        -32
+      ],
+      "id": "11d401c3-face-475c-ada2-010be1a9d307",
+      "name": "Lecture des sites SEO",
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "2f153479-7bc6-4006-9e31-795cab2e598e",
+              "leftValue": "={{ $json.Actif }}",
+              "rightValue": "OUI",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        -112,
+        -32
+      ],
+      "id": "5bdd74de-cda8-41e0-93aa-cec40474bb35",
+      "name": "  Site actif ?"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "263832a9-3510-4404-b796-61182b207fe5",
+              "leftValue": "={{ $json.GSC_Property }}",
+              "rightValue": "à définir",
+              "operator": {
+                "type": "string",
+                "operation": "notEquals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        144,
+        -48
+      ],
+      "id": "5a84436f-089e-4633-ba6e-bdedd0d51c4a",
+      "name": "GSC configurée ?"
+    },
+    {
+      "parameters": {
+        "operation": "getPageInsights",
+        "siteUrlMode": "manual",
+        "siteUrlManual": "={{ $json.GSC_Property }}",
+        "dimensions": [
+          "query",
+          "page"
+        ],
+        "filters": {
+          "filter": []
+        }
+      },
+      "type": "n8n-nodes-google-search-console.googleSearchConsole",
+      "typeVersion": 1,
+      "position": [
+        720,
+        -48
+      ],
+      "id": "d82f0e77-f946-4e62-8d86-5d5b694fc532",
+      "name": "GSC - Requêtes",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = $input.all().map(item => item.json);\n\n// Fonction pour récupérer une valeur même si n8n/GSC\n// utilise une variante de nom de colonne.\nfunction value(row, ...keys) {\n  for (const key of keys) {\n    if (row[key] !== undefined && row[key] !== null) {\n      return row[key];\n    }\n  }\n  return null;\n}\n\n// Normalisation des données GSC\nconst normalized = rows.map(row => ({\n  requete: String(value(row, 'requête', 'requete', 'query') || ''),\n  page: String(value(row, 'page', 'Page') || ''),\n\n  clics: Number(\n    value(row, 'clics', 'clicks', 'Clicks') || 0\n  ),\n\n  impressions: Number(\n    value(row, 'Impressions', 'impressions') || 0\n  ),\n\n  ctr: Number(\n    value(row, 'CTR', 'ctr') || 0\n  ),\n\n  position: Number(\n    value(row, 'Position', 'position') || 0\n  )\n}));\n\n// Trier par impressions décroissantes\nnormalized.sort((a, b) => b.impressions - a.impressions);\n\n// Totaux\nconst totalClicks = normalized.reduce(\n  (sum, row) => sum + row.clics,\n  0\n);\n\nconst totalImpressions = normalized.reduce(\n  (sum, row) => sum + row.impressions,\n  0\n);\n\n// CTR global réel\nconst globalCTR =\n  totalImpressions > 0\n    ? totalClicks / totalImpressions\n    : 0;\n\n// Opportunités intéressantes pour l'analyse SEO\nconst opportunities = normalized.filter(row =>\n  row.impressions > 0 &&\n  row.position > 0 &&\n  row.position <= 20\n);\n\nconst site = $('Boucle sites SEO').item.json;\n// Sortie unique\nreturn [\n  {\n    json: {\n      \nSite_ID: site.Site_ID,\nClient: site.Client,\nDomaine: site.Domaine,\nGSC_Property: site.GSC_Property,\nFrequence: site[\"Fréquence\"],\nEmail_Rapport: site.Email_Rapport,\n      \n      total_requetes_pages: normalized.length,\n      total_clics: totalClicks,\n      total_impressions: totalImpressions,\n\n      ctr_global: globalCTR,\n      ctr_global_pourcentage:\n        Number((globalCTR * 100).toFixed(2)),\n\n      opportunites_top20: opportunities.length,\n\n      performances: normalized.slice(0, 100)\n    }\n  }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1040,
+        -64
+      ],
+      "id": "cabf9ae4-0041-4b97-ae26-84429fad8d29",
+      "name": "Préparation données SEO"
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-5-mini"
+        },
+        "builtInTools": {},
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [
+        1216,
+        144
+      ],
+      "id": "1bcaa89e-3a69-43c4-b2a5-5fc4a253d441",
+      "name": "OpenAI Chat Model"
+    },
+    {
+      "parameters": {
+        "jsonSchemaExample": "{\n  \"resume_executif\": \"Résumé général des performances SEO du site.\",\n  \"analyse_performances\": \"Analyse des clics, impressions, CTR et positions.\",\n  \"requetes_potentiel\": \"Requêtes présentant les meilleures opportunités SEO.\",\n  \"pages_optimiser\": \"Pages présentant les meilleures opportunités d'amélioration.\",\n  \"recommandations\": \"Actions SEO concrètes recommandées.\",\n  \"priorite_haute\": \"Actions à réaliser en priorité.\",\n  \"priorite_moyenne\": \"Actions secondaires.\",\n  \"priorite_basse\": \"Actions complémentaires.\",\n  \"conclusion\": \"Conclusion générale du rapport SEO.\"\n}"
+      },
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.3,
+      "position": [
+        1360,
+        144
+      ],
+      "id": "64d7adec-42d3-4ab1-b6e8-e587c5afa656",
+      "name": "Structured Output Parser"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "7b404c58-5d71-4817-b527-4cab93c26239",
+              "name": "Site_ID",
+              "value": "={{ $('Préparation données SEO').item.json.Site_ID }}",
+              "type": "string"
+            },
+            {
+              "id": "33e7f44b-22f0-4920-8df9-3fbd68da1589",
+              "name": "Client",
+              "value": "={{ $('Préparation données SEO').item.json.Client }}",
+              "type": "string"
+            },
+            {
+              "id": "e96e68ff-3759-465c-9d26-4ab3a8554895",
+              "name": "Domaine",
+              "value": "={{ $('Préparation données SEO').item.json.Domaine }}",
+              "type": "string"
+            },
+            {
+              "id": "0e4e21ad-4fca-4ab2-ba21-99f4472a589e",
+              "name": "Email_Rapport",
+              "value": "={{ $('Préparation données SEO').item.json.Email_Rapport }}",
+              "type": "string"
+            },
+            {
+              "id": "aabed949-e45e-4bab-9363-b251c73237b4",
+              "name": "total_clics",
+              "value": "={{ $('Préparation données SEO').item.json.total_clics }}",
+              "type": "number"
+            },
+            {
+              "id": "d303df03-4415-4b9f-8ebe-4a368d66c88f",
+              "name": "total_impressions",
+              "value": "={{ $('Préparation données SEO').item.json.total_impressions }}",
+              "type": "number"
+            },
+            {
+              "id": "bff1a920-e4f8-4f1b-8ca6-475dda6b82b0",
+              "name": "ctr_global_pourcentage",
+              "value": "={{ $('Préparation données SEO').item.json.ctr_global_pourcentage }}",
+              "type": "number"
+            },
+            {
+              "id": "38d82aa2-d07c-4222-85c9-9ad8fbcf3c99",
+              "name": "opportunites_top20",
+              "value": "={{ $('Préparation données SEO').item.json.opportunites_top20 }}",
+              "type": "number"
+            },
+            {
+              "id": "60c040f0-0c2a-4013-9dd4-a18ccc4b0f47",
+              "name": "resume_executif",
+              "value": "={{ $json.output.resume_executif }}",
+              "type": "string"
+            },
+            {
+              "id": "34a3aa80-d8b9-4815-b2d5-14b3105932bd",
+              "name": "analyse_performances",
+              "value": "={{ $json.output.analyse_performances }}",
+              "type": "string"
+            },
+            {
+              "id": "11fd9a1a-6295-4ba6-80cf-a1a534b5764a",
+              "name": "requetes_potentiel",
+              "value": "={{ $json.output.requetes_potentiel }}",
+              "type": "string"
+            },
+            {
+              "id": "cd91ae5e-c85b-4eea-8123-71a14a17e4e5",
+              "name": "pages_optimiser",
+              "value": "={{ $json.output.pages_optimiser }}",
+              "type": "string"
+            },
+            {
+              "id": "2c6b24ed-9b8f-490e-b092-9f20de30015f",
+              "name": "recommandations",
+              "value": "={{ $json.output.recommandations }}",
+              "type": "string"
+            },
+            {
+              "id": "d2ccc7b9-0725-4c1b-a3bf-e72f149c56ff",
+              "name": "priorite_haute",
+              "value": "={{ $json.output.priorite_haute }}",
+              "type": "string"
+            },
+            {
+              "id": "fb3d56ae-d033-4ccf-8297-52a6acf61b3b",
+              "name": "priorite_moyenne",
+              "value": "={{ $json.output.priorite_moyenne }}",
+              "type": "string"
+            },
+            {
+              "id": "1795f91f-5075-4aa8-88fe-4f016746473d",
+              "name": "priorite_basse",
+              "value": "={{ $json.output.priorite_basse }}",
+              "type": "string"
+            },
+            {
+              "id": "1c45ffcd-4e65-4794-b05c-c6e0a5dd9cab",
+              "name": "conclusion",
+              "value": "={{ $json.output.conclusion }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        1552,
+        -64
+      ],
+      "id": "f18e2392-c4bf-4148-b3f3-a161c747fb77",
+      "name": "Préparation rapport final"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "caaa3846-1983-4bf6-81da-020dadfa67c2",
+              "name": "rapport_html",
+              "value": "={{\n`\n<!DOCTYPE html>\n<html lang=\"fr\">\n<body style=\"font-family:Arial,sans-serif;line-height:1.6;color:#222;max-width:800px;margin:auto;\">\n\n<h1>Rapport SEO — ${$json.Client}</h1>\n\n<p>\n<strong>Site :</strong> ${$json.Domaine}<br>\n<strong>Période analysée :</strong> 28 derniers jours\n</p>\n\n<hr>\n\n<h2>Performances SEO</h2>\n\n<ul>\n  <li><strong>Clics :</strong> ${$json.total_clics}</li>\n  <li><strong>Impressions :</strong> ${$json.total_impressions}</li>\n  <li><strong>CTR :</strong> ${$json.ctr_global_pourcentage} %</li>\n  <li><strong>Opportunités Top 20 :</strong> ${$json.opportunites_top20}</li>\n</ul>\n\n<h2>Résumé exécutif</h2>\n<p>${$json.resume_executif}</p>\n\n<h2>Analyse des performances</h2>\n<p>${$json.analyse_performances}</p>\n\n<h2>Requêtes à potentiel</h2>\n<p>${$json.requetes_potentiel}</p>\n\n<h2>Pages à optimiser</h2>\n<p>${$json.pages_optimiser}</p>\n\n<h2>Recommandations SEO</h2>\n<p>${$json.recommandations}</p>\n\n<h2>Priorité haute</h2>\n<p>${$json.priorite_haute}</p>\n\n<h2>Priorité moyenne</h2>\n<p>${$json.priorite_moyenne}</p>\n\n<h2>Priorité basse</h2>\n<p>${$json.priorite_basse}</p>\n\n<h2>Conclusion</h2>\n<p>${$json.conclusion}</p>\n\n<hr>\n\n<p style=\"font-size:12px;color:#666;\">\nRapport SEO automatisé — ${$json.Client}\n</p>\n\n</body>\n</html>\n`\n}}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        1744,
+        -64
+      ],
+      "id": "68b06a33-9520-4e9a-aef3-769205dcd230",
+      "name": "Mise en forme rapport SEO"
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Préparation données SEO').item.json.Email_Rapport }}",
+        "subject": "={{ 'Rapport SEO automatisé - ' + $('Préparation données SEO').item.json.Client + ' - 28 derniers jours' }}",
+        "message": "={{ $json.rapport_html }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1920,
+        -64
+      ],
+      "id": "dacaaf07-e993-4e40-8ee3-2f7372105050",
+      "name": "Envoi du rapport"
+    },
+    {
+      "parameters": {
+        "content": "SÉLECTION & CONTRÔLE DES SITES\n\nDéclenchement automatique du workflow et lecture de la base des sites SEO. Vérification du statut actif et de la configuration Google Search Console avant traitement.",
+        "height": 528,
+        "width": 832,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -560,
+        -240
+      ],
+      "id": "027866d1-a69a-4cc8-bd74-0c5b1c35a12f",
+      "name": "Sticky Note"
+    },
+    {
+      "parameters": {
+        "content": "COLLECTE DES DONNÉES SEO\n\nTraitement des sites éligibles dans une boucle et récupération automatique des performances des 28 derniers jours depuis Google Search Console : requêtes, pages, clics, impressions, CTR et positions.",
+        "height": 528,
+        "width": 672,
+        "color": 6
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        272,
+        -224
+      ],
+      "id": "a9801c7a-27cf-40a6-9e02-2cc81593fb9d",
+      "name": "Sticky Note1"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        384,
+        -64
+      ],
+      "id": "7fd9ce75-ebab-4089-92c2-1fe04406d7ee",
+      "name": "Boucle sites SEO"
+    },
+    {
+      "parameters": {
+        "content": "TRAITEMENT & ANALYSE IA\n\nAgrégation et préparation des données Search Console, puis analyse par OpenAI afin d'identifier les performances, opportunités SEO, requêtes prioritaires et recommandations actionnables.",
+        "height": 528,
+        "width": 560
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        944,
+        -224
+      ],
+      "id": "b1ec6734-e4a4-4e2f-82df-411df2694307",
+      "name": "Sticky Note2"
+    },
+    {
+      "parameters": {
+        "content": "GÉNÉRATION & ENVOI DU RAPPORT\n\nTransformation de l'analyse en rapport SEO structuré, génération d'une version HTML lisible et envoi automatique au destinataire associé au site.",
+        "height": 528,
+        "width": 528,
+        "color": 5
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1504,
+        -224
+      ],
+      "id": "bf4ca229-6105-4665-a97c-caffd69f5918",
+      "name": "Sticky Note3"
+    },
+    {
+      "parameters": {
+        "content": "HISTORIQUE & GESTION DES ERREURS\n\nEnregistrement des indicateurs de chaque rapport dans Google Sheets pour assurer la traçabilité. Les erreurs Google Search Console sont interceptées et enregistrées séparément afin de faciliter le diagnostic sans compromettre le traitement global.",
+        "height": 528,
+        "width": 352,
+        "color": 2
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        2032,
+        -224
+      ],
+      "id": "f0f1a967-80d9-4000-939a-21e7ad3fa0e8",
+      "name": "Sticky Note4"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Tu es un consultant SEO spécialisé dans l'analyse de données Google Search Console.\n\nAnalyse les performances SEO du site suivant :\n\nClient : {{ $json.Client }}\nDomaine : {{ $json.Domaine }}\n\nDonnées globales sur les 28 derniers jours :\n- Nombre de couples requête/page : {{ $json.total_requetes_pages }}\n- Clics : {{ $json.total_clics }}\n- Impressions : {{ $json.total_impressions }}\n- CTR global : {{ $json.ctr_global_pourcentage }} %\n- Opportunités dans le Top 20 : {{ $json.opportunites_top20 }}\n\nVoici les données détaillées Google Search Console :\n\n{{ JSON.stringify($json.performances) }}\n\nProduis un rapport SEO professionnel en français.\n\nLe rapport doit contenir :\n\n1. RÉSUMÉ EXÉCUTIF\nExplique simplement la situation SEO générale du site.\n\n2. PERFORMANCES GLOBALES\nAnalyse les clics, impressions, CTR et positions.\n\n3. REQUÊTES À FORT POTENTIEL\nIdentifie les requêtes ayant des impressions mais peu ou pas de clics.\n\n4. OPPORTUNITÉS SEO\nIdentifie en priorité les requêtes positionnées entre les positions 4 et 20 qui pourraient progresser vers le Top 3.\n\n5. PAGES À OPTIMISER\nIndique les URLs qui présentent les meilleures opportunités d'amélioration.\n\n6. RECOMMANDATIONS\nPropose des actions concrètes :\n- optimisation des titles et meta descriptions ;\n- amélioration des contenus ;\n- optimisation de l'intention de recherche ;\n- maillage interne ;\n- création ou enrichissement de contenus lorsque pertinent.\n\n7. PRIORITÉS\nClasse les actions en :\n- Priorité haute\n- Priorité moyenne\n- Priorité basse\n\nBase ton analyse uniquement sur les données fournies.\nN'invente aucune donnée SEO absente du rapport Google Search Console.",
+        "hasOutputParser": true,
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        1216,
+        -64
+      ],
+      "id": "a1c5a321-4be2-4ee9-b4c4-76a2224ce685",
+      "name": "Agent redacteur"
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_SPREADSHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Journal erreurs SEO",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Site_ID": "={{ $('GSC configurée ?').item.json.Site_ID }}",
+            "Client": "={{ $('GSC configurée ?').item.json.Client }}",
+            "Domaine": "={{ $('GSC configurée ?').item.json.Domaine }}",
+            "Erreur": "={{ $json.error }}",
+            "Etape": "GSC",
+            "Statut": "ERREUR ",
+            "Date": "={{ $now.setZone('Europe/Paris').toFormat('dd/MM/yyyy HH:mm') }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Date",
+              "displayName": "Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Site_ID",
+              "displayName": "Site_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Client",
+              "displayName": "Client",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Domaine",
+              "displayName": "Domaine",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Etape",
+              "displayName": "Etape",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Erreur",
+              "displayName": "Erreur",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Statut",
+              "displayName": "Statut",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        832,
+        112
+      ],
+      "id": "231481cf-3b93-4338-b519-afa6707baca3",
+      "name": "Journal erreurs GSC"
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_SPREADSHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Historique rapports SEO",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Date": "={{ $now.setZone('Europe/Paris').toFormat('dd/LL/yyyy HH:mm') }}",
+            "Site_ID": "={{ $('Préparation données SEO').item.json.Client }}",
+            "Client": "={{ $('Préparation données SEO').item.json.Client }}",
+            "Domaine": "={{ $('Préparation données SEO').item.json.Domaine }}",
+            "Clics": "={{ $('Préparation données SEO').item.json.total_clics }}",
+            "Impressions": "={{ $('Préparation données SEO').item.json.total_impressions }}",
+            "CTR": "={{ $('Préparation données SEO').item.json.ctr_global_pourcentage }}",
+            "Opportunités Top 20": "={{ $('Préparation données SEO').item.json.opportunites_top20 }}",
+            "Email": "={{ $('Préparation données SEO').item.json.Email_Rapport }}",
+            "Statut": "ENVOYÉ"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Date",
+              "displayName": "Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Site_ID",
+              "displayName": "Site_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Client",
+              "displayName": "Client",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Domaine",
+              "displayName": "Domaine",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Clics",
+              "displayName": "Clics",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Impressions",
+              "displayName": "Impressions",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "CTR",
+              "displayName": "CTR",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Opportunités Top 20",
+              "displayName": "Opportunités Top 20",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Email",
+              "displayName": "Email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Statut",
+              "displayName": "Statut",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        2240,
+        128
+      ],
+      "id": "a4be34e2-de1b-40c7-90e4-a7dd92bfd532",
+      "name": "Historique rapports SEO"
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "triggerAtDay": [
+                1
+              ],
+              "triggerAtHour": 8
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        -688,
+        -32
+      ],
+      "id": "b12e5d57-523c-4fd9-84b0-cd177292f29c",
+      "name": "Planificateur"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "List verified sites": {
+      "main": [
+        [
+          {
+            "node": "Lecture des sites SEO",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lecture des sites SEO": {
+      "main": [
+        [
+          {
+            "node": "  Site actif ?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "  Site actif ?": {
+      "main": [
+        [
+          {
+            "node": "GSC configurée ?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "GSC configurée ?": {
+      "main": [
+        [
+          {
+            "node": "Boucle sites SEO",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "GSC - Requêtes": {
+      "main": [
+        [
+          {
+            "node": "Préparation données SEO",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Journal erreurs GSC",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Préparation données SEO": {
+      "main": [
+        [
+          {
+            "node": "Agent redacteur",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Agent redacteur",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Structured Output Parser": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "Agent redacteur",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Préparation rapport final": {
+      "main": [
+        [
+          {
+            "node": "Mise en forme rapport SEO",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mise en forme rapport SEO": {
+      "main": [
+        [
+          {
+            "node": "Envoi du rapport",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Envoi du rapport": {
+      "main": [
+        [
+          {
+            "node": "Historique rapports SEO",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Boucle sites SEO": {
+      "main": [
+        [],
+        [
+          {
+            "node": "GSC - Requêtes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Agent redacteur": {
+      "main": [
+        [
+          {
+            "node": "Préparation rapport final",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Historique rapports SEO": {
+      "main": [
+        [
+          {
+            "node": "Boucle sites SEO",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Planificateur": {
+      "main": [
+        [
+          {
+            "node": "List verified sites",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "timezone": "Europe/Paris",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "nodeGroups": [],
+  "tags": []
+}
