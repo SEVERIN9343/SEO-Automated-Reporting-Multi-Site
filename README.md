@@ -90,7 +90,8 @@ flowchart TD
 
 ## Workflow n8n
 
-![Workflow SEO]assets/screenshots/workflow-reporting-seo.jpg
+
+![Workflow SEO](assets/screenshots/workflow-reporting-seo.jpg)
 
 ### Bloc 1 — Sélection et contrôle des sites
 
